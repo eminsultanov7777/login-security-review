@@ -2,12 +2,9 @@
 
 ## Layihə haqqında
 
-Bu layihə DVWA (Damn Vulnerable Web Application) istifadə edərək sadə login sisteminin
-təhlükəsizlik analizini aparmaq məqsədilə hazırlanmışdır. DVWA qəsdən zəif yazılmış,
-leqal test üçün nəzərdə tutulmuş açıq mənbəli tətbiqdir.
-
-Məqsəd hücum etmək deyil — zəiflikləri aşkar etmək, risk səviyyəsini düzgün
-qiymətləndirmək və praktiki həll yolları təklif etməkdir.
+Bu hesabatda DVWA-nın login, Brute Force və SQL Injection səhifələrini yoxladım.
+DVWA qəsdən zəif hazırlanmış təlim tətbiqidir; onu yalnız öz lokal labımda işlətdim.
+Tapdıqlarımı aşağıda risk səviyyəsi və düzəliş nümunələri ilə qeyd etmişəm.
 
 ## Test mühiti
 
@@ -20,8 +17,8 @@ qiymətləndirmək və praktiki həll yolları təklif etməkdir.
 - **Security Level:** Low (qəsdən zəif konfiqurasiya, zəiflikləri göstərmək üçün)
 - **Alətlər:** Burp Suite Community Edition (proxy, Intruder), CrackStation (hash cracking)
 
-Bütün testlər yalnız şəxsi lokal mühitdə (127.0.0.1) aparılmışdır, heç bir real/kənar
-sistemə müraciət edilməmişdir.
+DVWA-ya göndərilən sorğular `127.0.0.1` ünvanında qaldı. CrackStation yoxlamasında
+real hesab məlumatı deyil, yalnız DVWA-nın təlim bazasından götürülmüş MD5 hash istifadə etdim.
 
 ### Quraşdırma və test konfiqurasiyası
 
@@ -39,11 +36,10 @@ sistemə müraciət edilməmişdir.
 
 **Risk səviyyəsi:** Critical
 
-**Təsvir:** `/vulnerabilities/brute/` login formasına heç bir məhdudiyyət qoyulmayıb.
-Burp Suite Intruder ilə `admin` istifadəçisi üçün 10 fərqli şifrə sınanmış və heç bir
-rate-limit, lockout və ya CAPTCHA ilə qarşılaşılmamışdır. Düzgün şifrə (`password`)
-cavab uzunluğunun fərqli olması (4741 bayt, digərləri 4702-4703 bayt) ilə dərhal
-aşkar edilmişdir.
+**Nə gördüm:** `/vulnerabilities/brute/` səhifəsində `admin` üçün Burp Intruder ilə
+10 şifrə yoxladım. Bu cəhdlər zamanı limit və ya müvəqqəti bloklama görünmədi.
+`password` cəhdi 4741 baytlıq cavab qaytardı; qalan cavablar 4702–4703 bayt idi.
+Fərq düzgün şifrəni müəyyən etməyə imkan verdi.
 
 **Sübutlar:**
 
@@ -59,12 +55,9 @@ aşkar edilmişdir.
 
 ![Burp-da brute-force sorğusunun alternativ görünüşü](screenshots/10-burp-bruteforce-request-overview.png)
 
-**Həll:**
-- Hesab üzrə uğursuz cəhd sayının limitlənməsi (məs. 5 cəhddən sonra müvəqqəti lockout)
-- IP üzrə rate-limiting
-- Artan gecikmə (exponential backoff): 1s, 2s, 4s, 8s...
-- Bir neçə uğursuz cəhddən sonra CAPTCHA
-- Flask üçün nümunə kod (`flask-limiter` ilə):
+**Təklif etdiyim düzəliş:** cəhdləri həm hesab, həm də IP üzrə saymaq, ardıcıl səhvlərdən
+sonra qısa artan gecikmə tətbiq etmək olar. CAPTCHA-nı hər kəsə göstərmək əvəzinə
+şübhəli aktivlikdən sonra tələb etmək istifadəçiyə daha az mane olur. Flask nümunəsi:
 
 ```python
 from flask_limiter import Limiter
@@ -82,11 +75,10 @@ def login():
 
 **Risk səviyyəsi:** Critical
 
-**Təsvir:** `/vulnerabilities/sqli/` səhifəsində `id` parametri birbaşa SQL sorğusuna
-əlavə edilir, heç bir sanitizasiya və ya parametrləşdirmə aparılmır. Nəticədə
-`1' OR '1'='1` ilə autentifikasiya məntiqi aldadılmış, `1' UNION SELECT user,
-password FROM users#` ilə isə bütün istifadəçi cədvəli (login + hash-lənmiş
-şifrələr) sızdırılmışdır.
+**Nə gördüm:** `/vulnerabilities/sqli/` səhifəsinin `id` sahəsinə daxil edilən mətn
+sorğuya birbaşa əlavə olunur. `1' OR '1'='1` bir neçə hesabın məlumatını qaytardı.
+`1' UNION SELECT user, password FROM users#` sorğusunun nəticəsində istifadəçi
+adları və onlara uyğun hash-lər göründü.
 
 **Sübutlar:**
 
@@ -94,7 +86,7 @@ password FROM users#` ilə isə bütün istifadəçi cədvəli (login + hash-lə
 
 ![SQL Injection UNION ilə istifadəçi hash dump](screenshots/12-sqli-union-user-hash-dump.png)
 
-**Həll:** Parametrləşdirilmiş sorğular (prepared statements) istifadə edilməlidir:
+**Düzəliş:** sorğunu istifadəçi mətni ilə birləşdirməyin; dəyəri parametr kimi ötürün:
 
 ```python
 # ZƏİF (vulnerable) versiya:
@@ -108,18 +100,17 @@ cursor.execute("SELECT * FROM users WHERE user_id = %s", (user_id,))
 
 **Risk səviyyəsi:** High
 
-**Təsvir:** SQL Injection vasitəsilə əldə edilən şifrələr duzlanmamış (unsalted) MD5
-hash formatındadır. MD5 artıq kriptoqrafik olaraq zəif hesab olunur və rainbow table
-hücumlarına qarşı müdafiəsizdir. CrackStation.net kimi pulsuz onlayn alətlə hash
-saniyələr ərzində açıq mətnə çevrilmişdir (`e99a18c428cb38d5f260853678922e03` →
-`abc123`).
+**Nə gördüm:** SQLi nəticəsində çıxan hash-lər duzlanmamış MD5 formatındadır.
+CrackStation-da yoxladığım `e99a18c428cb38d5f260853678922e03` hash-i `abc123`
+parolu ilə uyğun gəldi. MD5 şifrə saxlamaq üçün uyğun deyil: sürətlə hesablanır və
+tez-tez istifadə olunan parolların hash-lərini tapmaq asandır.
 
 **Sübut:**
 
 ![CrackStation-da MD5 hash-in tapılmış nəticəsi](screenshots/13-crackstation-md5-cracked.png)
 
-**Həll:** Şifrələr `bcrypt`, `argon2` və ya `scrypt` kimi, duzlanma (salting) və
-"work factor" dəstəkləyən alqoritmlərlə hash-lənməlidir:
+**Düzəliş:** şifrələri Argon2id, bcrypt və ya scrypt ilə hash-ləyin. Bu alqoritmlər
+hər şifrə üçün salt yaradır və yoxlamanı qəsdən daha baha edir:
 
 ```python
 import bcrypt
@@ -133,8 +124,9 @@ bcrypt.checkpw(password.encode(), hashed)
 
 ## Brute-force qarşısının alınması üçün düşüncə
 
-Hücumçu eyni hesaba dəqiqədə 1000 cəhd edərsə, bunun qarşısını çoxqatlı (layered)
-müdafiə ilə almaq lazımdır:
+Dəqiqədə 1000 cəhd təxminən saniyədə 17 sorğu deməkdir. Tək IP limiti yetərli olmaya bilər,
+çünki sorğular müxtəlif ünvandan gələ bilər. Hesab üzrə sayğac və IP/subnet üzrə ayrıca
+limit tətbiq edib, hədd aşanda gecikməni artırmaq daha uyğundur:
 
 1. **IP üzrə rate-limit** (məs. dəqiqədə 10 cəhd) — amma hücumçu IP-ni dəyişə bilər,
    ona görə də hesab üzrə limit də tələb olunur.
@@ -176,9 +168,7 @@ təklif olunan həllərin real kodda necə göründüyünü əlavə olaraq nüma
 
 ## Nəticə
 
-Üç kritik/yüksək səviyyəli zəiflik aşkar edilmişdir: Brute Force qorunmasının
-olmaması, SQL Injection və zəif şifrə saxlanması. Bu zəifliklər bir-biri ilə
-əlaqəlidir — SQL Injection vasitəsilə əldə edilən zəif hash-lər asanlıqla
-sındırıla bilir. Təklif olunan həllər (parametrləşdirilmiş sorğular, bcrypt,
-rate-limiting) sənaye standartı hesab olunan, real layihələrdə geniş istifadə
-edilən yanaşmalardır.
+Lokal yoxlamada Brute Force məhdudiyyətinin olmadığını, SQL Injection vasitəsilə
+istifadəçi məlumatlarının qaytarıldığını və MD5 hash-in asan tapıldığını gördüm.
+Bu riskləri parametrli SQL sorğuları, uyğun şifrə hash alqoritmi və hesab/IP üzrə
+cəhd limitləri azalda bilər.
