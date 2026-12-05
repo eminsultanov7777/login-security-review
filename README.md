@@ -23,6 +23,16 @@ qiymətləndirmək və praktiki həll yolları təklif etməkdir.
 Bütün testlər yalnız şəxsi lokal mühitdə (127.0.0.1) aparılmışdır, heç bir real/kənar
 sistemə müraciət edilməmişdir.
 
+### Quraşdırma və test konfiqurasiyası
+
+![DVWA Docker qurulum əmri](screenshots/01-dvwa-docker-install.png)
+
+![DVWA aşağı təhlükəsizlik səviyyəsi](screenshots/02-dvwa-low-security-level.png)
+
+![Burp Suite proxy listener](screenshots/03-burp-proxy-listener.png)
+
+![Firefox Burp proxy konfiqurasiyası](screenshots/04-firefox-proxy-settings.png)
+
 ## Tapılan zəifliklər
 
 ### 1. Brute Force Protection-un olmaması
@@ -35,7 +45,19 @@ rate-limit, lockout və ya CAPTCHA ilə qarşılaşılmamışdır. Düzgün şif
 cavab uzunluğunun fərqli olması (4741 bayt, digərləri 4702-4703 bayt) ilə dərhal
 aşkar edilmişdir.
 
-**Sübut:** `screenshots/02-bruteforce-intruder-results.png`
+**Sübutlar:**
+
+![DVWA brute-force login səhifəsi](screenshots/05-bruteforce-page.png)
+
+![Burp Intruder payload konfiqurasiyası](screenshots/06-bruteforce-intruder-setup.png)
+
+![Burp Intruder brute-force nəticələri](screenshots/07-bruteforce-intruder-results.png)
+
+![Burp Suite intercept aktivdir](screenshots/08-burp-intercept-enabled.png)
+
+![Burp-da ələ keçirilmiş brute-force sorğusu](screenshots/09-burp-bruteforce-request-details.png)
+
+![Burp-da brute-force sorğusunun alternativ görünüşü](screenshots/10-burp-bruteforce-request-overview.png)
 
 **Həll:**
 - Hesab üzrə uğursuz cəhd sayının limitlənməsi (məs. 5 cəhddən sonra müvəqqəti lockout)
@@ -66,9 +88,11 @@ def login():
 password FROM users#` ilə isə bütün istifadəçi cədvəli (login + hash-lənmiş
 şifrələr) sızdırılmışdır.
 
-**Sübut:**
-- `screenshots/03-sqli-or1=1.png`
-- `screenshots/04-sqli-union-dump.png`
+**Sübutlar:**
+
+![SQL Injection OR 1 equals 1 nəticəsi](screenshots/11-sqli-or-1-1.png)
+
+![SQL Injection UNION ilə istifadəçi hash dump](screenshots/12-sqli-union-user-hash-dump.png)
 
 **Həll:** Parametrləşdirilmiş sorğular (prepared statements) istifadə edilməlidir:
 
@@ -90,7 +114,9 @@ hücumlarına qarşı müdafiəsizdir. CrackStation.net kimi pulsuz onlayn alət
 saniyələr ərzində açıq mətnə çevrilmişdir (`e99a18c428cb38d5f260853678922e03` →
 `abc123`).
 
-**Sübut:** `screenshots/05-crackstation-hash-cracked.png`
+**Sübut:**
+
+![CrackStation-da MD5 hash-in tapılmış nəticəsi](screenshots/13-crackstation-md5-cracked.png)
 
 **Həll:** Şifrələr `bcrypt`, `argon2` və ya `scrypt` kimi, duzlanma (salting) və
 "work factor" dəstəkləyən alqoritmlərlə hash-lənməlidir:
