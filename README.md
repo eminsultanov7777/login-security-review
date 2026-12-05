@@ -1,104 +1,95 @@
-# NV ProjectLab — Cybersecurity Interview Task: Login Page Security Review
+Login Page Security Review — NV ProjectLab Cybersecurity Interview Task
+Layihə haqqında
 
-> Учебный разбор безопасности простой системы входа. Все проверки выполняются только на собственном компьютере и на `127.0.0.1`.
+Bu layihə DVWA (Damn Vulnerable Web Application) istifadə edərək sadə login sisteminin təhlükəsizlik analizini aparmaq məqsədilə hazırlanmışdır. DVWA qəsdən zəif yazılmış, leqal test üçün nəzərdə tutulmuş açıq mənbəli tətbiqdir.
 
-## О проекте
+Məqsəd hücum etmək deyil — zəiflikləri aşkar etmək, risk səviyyəsini düzgün qiymətləndirmək və praktiki həll yolları təklif etməkdir.
 
-Два небольших Flask-приложения используют SQLite:
+Test mühiti
+Tətbiq: DVWA (Damn Vulnerable Web Application)
+Quraşdırma: Docker konteyner (vulnerables/web-dvwa image-i) Kali Linux üzərində
+bash
+sudo docker run --rm -it -p 127.0.0.1:8080:80 vulnerables/web-dvwa
+Ünvan: http://127.0.0.1:8080 (yalnız localhost, şəbəkəyə açıq deyil)
+Security Level: Low (qəsdən zəif konfiqurasiya, zəiflikləri göstərmək üçün)
+Alətlər: Burp Suite Community Edition (proxy, Intruder), CrackStation (hash cracking)
 
-- `vulnerable/` — намеренно небезопасный учебный вариант.
-- `fixed/` — пример исправлений: параметризованный SQL, хеш пароля, ограничение попыток, экранирование HTML и сессия с безопасными настройками.
+Bütün testlər yalnız şəxsi lokal mühitdə (127.0.0.1) aparılmışdır, heç bir real/kənar sistemə müraciət edilməmişdir.
 
-Это демонстрационный код для интервью, а не production-ready система. Не размещайте уязвимую версию в интернете и не используйте реальные учетные данные.
+Tapılan zəifliklər
+1. Brute Force Protection-un olmaması
 
-## Тестовая среда и запуск
+Risk səviyyəsi: Critical
 
-Требуется Python 3.10+.
+Təsvir: /vulnerabilities/brute/ login formasına heç bir məhdudiyyət qoyulmayıb. Burp Suite Intruder ilə admin istifadəçisi üçün 10 fərqli şifrə sınanmış və heç bir rate-limit, lockout və ya CAPTCHA ilə qarşılaşılmamışdır. Düzgün şifrə (password) cavab uzunluğunun fərqli olması (4741 bayt, digərləri 4702-4703 bayt) ilə dərhal aşkar edilmişdir.
 
-```bash
-python -m venv .venv
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-# macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-```
+Sübut: screenshots/02-bruteforce-intruder-results.png
 
-Каждый вариант имеет отдельную базу данных. В отдельных терминалах:
+Həll:
 
-```bash
-cd vulnerable
-python init_db.py
-python app.py
-```
+Hesab üzrə uğursuz cəhd sayının limitlənməsi (məs. 5 cəhddən sonra müvəqqəti lockout)
+IP üzrə rate-limiting
+Artan gecikmə (exponential backoff): 1s, 2s, 4s, 8s...
+Bir neçə uğursuz cəhddən sonra CAPTCHA
+Flask üçün nümunə kod (flask-limiter ilə):
+python
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 
-Откройте `http://127.0.0.1:5000`. Для исправленной версии:
+limiter = Limiter(app, key_func=get_remote_address)
 
-```bash
-cd fixed
-python init_db.py
-python app.py
-```
+@app.route('/login', methods=['POST'])
+@limiter.limit("5 per minute")
+def login():
+    ...
+2. SQL Injection
 
-Откройте `http://127.0.0.1:5001`. Для обоих стендов тестовая учетная запись: `demo` / `DemoPass123!`. `init_db.py` пересоздает базу и удаляет ее прежнее содержимое.
+Risk səviyyəsi: Critical
 
-Проверки проводите только на этих локальных адресах. Скриншоты и фактические результаты в `screenshots/` добавляются автором после запуска; сейчас отчет не заявляет, что тесты уже выполнены.
+Təsvir: /vulnerabilities/sqli/ səhifəsində id parametri birbaşa SQL sorğusuna əlavə edilir, heç bir sanitizasiya və ya parametrləşdirmə aparılmır. Nəticədə 1' OR '1'='1 ilə autentifikasiya məntiqi aldadılmış, 1' UNION SELECT user, password FROM users# ilə isə bütün istifadəçi cədvəli (login + hash-lənmiş şifrələr) sızdırılmışdır.
 
-## Обнаруженные слабости
+Sübut:
 
-| Слабость | Риск | Почему это опасно | Исправление в `fixed/` |
-|---|---|---|---|
-| SQL Injection (`vulnerable/app.py`) | Critical | Ввод пользователя напрямую склеивается с SQL-запросом. Нарушение логики запроса может обойти проверку или раскрыть/изменить данные. | Запрос с `?` и значениями отдельно: `conn.execute("SELECT ... WHERE username = ?", (username,))`. |
-| Пароль хранится открытым текстом (`vulnerable/init_db.py`) | High | Читатель файла базы данных сразу получает пароли; повторное использование пароля увеличивает последствия утечки. | Хранить стойкий адаптивный хеш (Werkzeug `generate_password_hash` / `check_password_hash`, либо Argon2/bcrypt). Никогда не расшифровывать пароль обратно. |
-| Нет ограничения попыток (`vulnerable/app.py`) | High | Можно автоматизировать массовые догадки пароля и перегружать вход. | Ограничение частоты по учетной записи и IP, временная пауза после серии ошибок, мониторинг и MFA. |
-| Отраженный XSS через сообщение об ошибке (`vulnerable/app.py`) | High | Имя пользователя добавляется в HTML без экранирования (`safe`), поэтому ввод может интерпретироваться как разметка/скрипт в браузере. | Использовать автоэкранирование шаблона Jinja и не отключать его. В исправленной версии нет `safe`, вывод `{{ message }}` экранируется. |
-| Нет HTTPS в локальном запуске | Medium | HTTP не защищает учетные данные и cookie при передаче по сети. Локальный loopback используется только для изоляции стенда. | В production использовать HTTPS на reverse proxy, включить `Secure` для cookie, HSTS после корректного внедрения HTTPS. |
+screenshots/03-sqli-or1=1.png
+screenshots/04-sqli-union-dump.png
 
-Уровни риска приведены для типичной доступной извне login-системы; реальный риск зависит от экспозиции, данных и компенсирующих мер. Риск уязвимого учебного приложения снижается тем, что оно привязано к loopback и не предназначено для реальных пользователей.
+Həll: Parametrləşdirilmiş sorğular (prepared statements) istifadə edilməlidir:
 
-## Как проверить локально
+python
+# ZƏİF (vulnerable) versiya:
+query = f"SELECT * FROM users WHERE user_id = '{user_id}'"
 
-1. Успешно войдите тестовой учетной записью в обе версии.
-2. В `vulnerable/` введите как имя пользователя `'<SQL условие истинно> -- ` и произвольный пароль; сравните результат с обычным несуществующим именем. Никакие внешние системы не затрагиваются.
-3. Для XSS в уязвимой версии попробуйте имя вроде `<script>alert(1)</script>` и посмотрите, исполняется ли код в браузере. Повторите только на `127.0.0.1`; исправленная версия должна показать текст как текст.
-4. Сделайте несколько неверных попыток на `fixed/`: после порога появится временное сообщение о паузе.
-5. Не вводите тестовые payloads на чужих сайтах. Добавьте собственные скриншоты в `screenshots/` и подпишите браузер, URL localhost и ожидаемый/фактический результат.
+# DÜZGÜN (fixed) versiya:
+cursor.execute("SELECT * FROM users WHERE user_id = %s", (user_id,))
+3. Şifrələrin zəif saxlanması (Weak Password Storage)
 
-## Пример безопасной проверки пароля
+Risk səviyyəsi: High
 
-```python
-row = conn.execute(
-    "SELECT id, password_hash FROM users WHERE username = ?", (username,)
-).fetchone()
-if row and check_password_hash(row[1], supplied_password):
-    session["user_id"] = row[0]
-```
+Təsvir: SQL Injection vasitəsilə əldə edilən şifrələr duzlanmamış (unsalted) MD5 hash formatındadır. MD5 artıq kriptoqrafik olaraq zəif hesab olunur və rainbow table hücumlarına qarşı müdafiəsizdir. CrackStation.net kimi pulsuz onlayn alətlə hash saniyələr ərzində açıq mətnə çevrilmişdir (e99a18c428cb38d5f260853678922e03 → abc123).
 
-Запрос параметризован, а пароль сравнивается с адаптивным хешем. В ответе на неверный вход используется общее сообщение, чтобы не раскрывать, существует ли имя пользователя.
+Sübut: screenshots/05-crackstation-hash-cracked.png
 
-## Сценарий: 1000 проверок пароля в минуту
+Həll: Şifrələr bcrypt, argon2 və ya scrypt kimi, duzlanma (salting) və "work factor" dəstəkləyən alqoritmlərlə hash-lənməlidir:
 
-Тысяча попыток на один аккаунт в минуту — около 16,7 запросов в секунду. В `fixed/app.py` демонстрация временно блокирует пару «аккаунт + IP» после 5 неудачных попыток за минуту на 60 секунд. Это прерывает простой перебор и дает понятное сообщение пользователю. Ограничитель в памяти процесса предназначен только для учебного стенда: он сбрасывается при перезапуске и не синхронизируется между несколькими worker-процессами.
+python
+import bcrypt
 
-Для реального сервиса применил бы общий rate limiter в Redis/хранилище с атомарными счетчиками, лимиты одновременно по аккаунту и IP/подсети, постепенное увеличение задержки, CAPTCHA только при подозрительном поведении, уведомления и MFA. Чтобы не ухудшать UX и не дать атакующему надолго заблокировать чужую учетную запись, не полагался бы на постоянную блокировку только по имени: короткие паузы, плавный backoff, общий текст ошибки, мониторинг аномалий и альтернативная проверка владения аккаунтом. Порог настраивается по телеметрии и легитимному трафику.
+# Qeydiyyat zamanı:
+hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt())
 
-## Заметки по исправленной версии
+# Login zamanı yoxlama:
+bcrypt.checkpw(password.encode(), hashed)
+Brute-force qarşısının alınması üçün düşüncə
 
-- Для демонстрации используется отдельный ключ Flask в исходном коде. Перед развертыванием секрет должен приходить из переменной окружения/secret manager и быть уникальным.
-- `SESSION_COOKIE_SECURE=False` нужен только для работы на локальном HTTP. При HTTPS поставить `True`.
-- Учебный limiter хранит счетчики в памяти. Для production нужны общий backend, защита от обхода через IPv6/прокси и корректная настройка доверенных proxy headers.
-- Для полноты production решения добавьте CSRF-защиту для форм, безопасный сброс пароля, MFA, журналирование без записи паролей и проверку зависимостей.
+Hücumçu eyni hesaba dəqiqədə 1000 cəhd edərsə, bunun qarşısını çoxqatlı (layered) müdafiə ilə almaq lazımdır:
 
-## Структура
+IP üzrə rate-limit (məs. dəqiqədə 10 cəhd) — amma hücumçu IP-ni dəyişə bilər, ona görə də hesab üzrə limit də tələb olunur.
+Hesab üzrə progressiv gecikmə (1s → 2s → 4s → 8s...) — bot üçün sürət kəskin azalır, normal istifadəçi isə demək olar ki, heç nə hiss etmir.
+Müvəqqəti lockout (məs. 5 uğursuz cəhddən sonra 15 dəqiqəlik blok) — daimi blok yox, çünki bu, hücumçuya başqasının hesabını qəsdən bloklamaq imkanı verərdi (DoS).
+CAPTCHA yalnız bir neçə uğursuz cəhddən sonra göstərilməlidir — adi istifadəçilər üçün UX pozulmasın.
+2FA (iki addımlı təsdiq) — şifrə sızsa belə, hesab qorunur.
+Monitorinq və bildiriş — şübhəli aktivlik aşkar olunduqda hesab sahibinə email/bildiriş göndərilməsi.
+İstifadəçi təcrübəsini qorumaq üçün: hesabın mövcud olub-olmadığını açıqlamamaq ("istifadəçi tapılmadı" / "şifrə səhvdir" eyni mesajla göstərilməlidir), və bir dəfəlik səhv yazılış üçün istifadəçini cəzalandırmamaq.
+Nəticə
 
-```text
-login-security-review/
-├── README.md
-├── requirements.txt
-├── vulnerable/
-│   ├── app.py
-│   └── init_db.py
-├── fixed/
-│   ├── app.py
-│   └── init_db.py
-└── screenshots/
-    └── README.txt
-```
+Üç kritik/yüksək səviyyəli zəiflik aşkar edilmişdir: Brute Force qorunmasının olmaması, SQL Injection və zəif şifrə saxlanması. Bu zəifliklər bir-biri ilə əlaqəlidir — SQL Injection vasitəsilə əldə edilən zəif hash-lər asanlıqla sındırıla bilir. Təklif olunan həllər (parametrləşdirilmiş sorğular, bcrypt, rate-limiting) sənaye standartı hesab olunan, real layihələrdə geniş istifadə edilən yanaşmalardır.
